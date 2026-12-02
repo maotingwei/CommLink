@@ -364,19 +364,54 @@ class DriverManager:
         except Exception as e:
             return -1, str(e)
 
-    def testsigning_on(self):
+    def _bcdedit_testsigning_raw(self):
+        """返回 (rc, 全部输出, testsigning 那一行原文)。兼容中英文系统。"""
         rc, out = self._run(["bcdedit", "/enum", "{current}"])
+        raw = ""
         for line in out.splitlines():
             if "testsigning" in line.lower():
-                return "yes" in line.lower()
+                raw = line.strip()
+                break
+        return rc, out, raw
+
+    def testsigning_on(self):
+        rc, out, raw = self._bcdedit_testsigning_raw()
+        if not raw:
+            return False
+        # 英文系统: "testsigning   Yes" ; 中文系统: "testsigning   是"
+        value = raw.split()[-1] if raw.split() else ""
+        v = value.lower()
+        if v in ("yes", "true", "1", "enabled", "是"):
+            return True
         return False
+
+    def secureboot_on(self):
+        """返回 True=开启 / False=关闭 / None=未知(Legacy BIOS)。"""
+        rc, out = self._run(["reg", "query",
+                             r"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State",
+                             "/v", "UEFISecureBootEnabled"])
+        m = re.search(r"UEFISecureBootEnabled\s+REG_DWORD\s+0x([0-9a-fA-F]+)", out)
+        if m:
+            return int(m.group(1), 16) != 0
+        rc2, out2 = self._run(["powershell", "-NoProfile", "-Command", "Confirm-SecureBootUEFI"])
+        if "true" in out2.lower():
+            return True
+        if "false" in out2.lower():
+            return False
+        return None
 
     def set_testsigning(self, on):
         if not self.is_admin():
             return False, False, "没有管理员权限"
         rc, out = self._run(["bcdedit", "/set", "testsigning", "on" if on else "off"])
         ok = rc == 0
-        return ok, (ok and on), (out.strip() or ("ok" if ok else "failed"))
+        msg = (out or "").strip()
+        if not ok and on:
+            low = msg.lower()
+            if ("secure boot" in low or "安全引导" in msg or "安全启动" in msg
+                    or ("protected" in low and "policy" in low)):
+                msg = "SECUREBOOT_BLOCK: " + msg
+        return ok, (ok and on), (msg or ("ok" if ok else "failed"))
 
     def service_running(self):
         rc, out = self._run(["sc", "query", self.SVC])
@@ -394,9 +429,13 @@ class DriverManager:
         return int(m.group(1), 16) if m else None
 
     def status(self):
+        rc, bout, raw = self._bcdedit_testsigning_raw()
         return {
             "admin": self.is_admin(),
             "testsigning": self.testsigning_on(),
+            "testsigning_raw": raw,
+            "bcdedit_ok": rc == 0,
+            "secure_boot": self.secureboot_on(),
             "service_running": self.service_running(),
             "device_present": self.device_present(),
             "com_port": self.get_com_port(),
@@ -431,10 +470,24 @@ class DriverManager:
 
         f = self.files()
         if not self.testsigning_on():
-            add(self.set_testsigning(True)[0], "开启测试签名模式 (bcdedit)")
-            add(True, "⚠ 需要重启电脑;重启后再次点'一键生成串口'即可完成安装")
-            return False, True, steps
-        add(True, "测试签名模式已开启")
+            ts_ok, _, ts_msg = self.set_testsigning(True)
+            # 设置后再次确认(有些系统设置即生效无需重启,用实测代替猜测)
+            now_on = self.testsigning_on()
+            if not ts_ok and "SECUREBOOT_BLOCK" in ts_msg:
+                add(False, "开启测试签名失败:安全启动(Secure Boot)阻止了修改")
+                add(False, "请先到 BIOS/UEFI 关闭 Secure Boot 并开启 CSM,保存重启后再试")
+                return False, False, steps
+            if not ts_ok and not now_on:
+                add(False, "开启测试签名失败: " + ts_msg[-160:])
+                return False, False, steps
+            if now_on:
+                add(True, "测试签名模式已开启(立即生效)")
+            else:
+                add(True, "已下发开启测试签名指令,但需重启后生效")
+                add(True, "⚠ 请重启电脑;重启后再次点'一键生成串口'完成安装")
+                return False, True, steps
+        else:
+            add(True, "测试签名模式已开启")
 
         for store in ("ROOT", "TrustedPublisher"):
             rc, out = self._run(["certutil", "-addstore", "-f", store, f["CommLinkTest.cer"]])

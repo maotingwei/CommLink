@@ -131,3 +131,8 @@ textarea { resize: vertical; }
   max-height: 160px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; font-family: inherit; }
 .drv-log .ok { color: var(--rx); }
 .drv-log .fail { color: var(--tx); }
+.drv-sb-banner { display: none; margin: 8px 0; padding: 10px; border: 1px solid var(--tx);
+  border-radius: 6px; background: rgba(255,123,114,.08); color: var(--text);
+  font-size: 11px; line-height: 1.7; }
+.drv-sb-banner b { color: var(--tx); }
+.drv-sb-banner .hint { color: var(--muted); }

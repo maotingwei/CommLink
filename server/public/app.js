@@ -229,13 +229,35 @@
 
       const com = d.com_port || parseInt($("drv-com").value, 10) || 8;
       if (d.com_port && document.activeElement !== $("drv-com")) $("drv-com").value = d.com_port;
+      const sbText = d.secure_boot === true ? '<span class="no">已开启(需进BIOS关闭)</span>'
+                   : d.secure_boot === false ? '<span class="yes">已关闭</span>'
+                   : '<span class="k">未知/传统BIOS</span>';
       $("drv-details").innerHTML =
         '管理员权限: ' + yn(d.admin) + '<br>' +
-        '测试签名模式: ' + yn(d.testsigning) + '<br>' +
+        '测试签名模式: ' + yn(d.testsigning) + (d.testsigning_raw ? ' <span class="k">(' + esc(d.testsigning_raw) + ')</span>' : '') + '<br>' +
+        '安全启动 SecureBoot: ' + sbText + '<br>' +
         '设备节点: ' + yn(installed) + '<br>' +
         '驱动服务: ' + yn(d.service_running) + '<br>' +
         '当前串口号: <span class="k">COM' + com + '</span>' +
         (d.missing_files && d.missing_files.length ? '<br><span class="no">缺少内嵌文件: ' + esc(d.missing_files.join(", ")) + '</span>' : '');
+
+      // Secure Boot 开启且测试签名未开 -> 显示 BIOS 关闭指引
+      const banner = $("drv-sb-banner");
+      if (banner) {
+        if (d.secure_boot === true && !d.testsigning) {
+          banner.innerHTML =
+            '<b>⚠ 检测到安全启动(Secure Boot)已开启</b><br>' +
+            'Windows 禁止在安全启动下修改测试签名,驱动将无法加载。请按下面步骤关闭一次(只需一次):<br>' +
+            '1. 重启电脑,开机瞬间反复按 <b>F2 / Del / F10 / Esc</b>(因品牌而异)进入 BIOS/UEFI<br>' +
+            '2. 找到 <b>Security → Secure Boot</b>,设为 <b>Disabled</b><br>' +
+            '3. 部分机型还需在 <b>Boot</b> 里开启 <b>CSM / Legacy Support</b><br>' +
+            '4. 按 <b>F10</b> 保存并重启,回到本程序再点"一键生成串口"<br>' +
+            '<span class="hint">常见按键: 联想 F2/Novo键, 戴尔 F2, 惠普 F10, 华硕 Del, 技嘉 Del, 微星 Del</span>';
+          banner.style.display = "block";
+        } else {
+          banner.style.display = "none";
+        }
+      }
     } catch (e) { /* ignore */ }
   }
 
