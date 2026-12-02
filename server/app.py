@@ -471,23 +471,19 @@ class DriverManager:
         f = self.files()
         if not self.testsigning_on():
             ts_ok, _, ts_msg = self.set_testsigning(True)
-            # 设置后再次确认(有些系统设置即生效无需重启,用实测代替猜测)
-            now_on = self.testsigning_on()
-            if not ts_ok and "SECUREBOOT_BLOCK" in ts_msg:
-                add(False, "开启测试签名失败:安全启动(Secure Boot)阻止了修改")
-                add(False, "请先到 BIOS/UEFI 关闭 Secure Boot 并开启 CSM,保存重启后再试")
+            if not ts_ok:
+                if "SECUREBOOT_BLOCK" in ts_msg:
+                    add(False, "开启测试签名失败:安全启动(Secure Boot)阻止了修改")
+                    add(False, "请先到 BIOS/UEFI 关闭 Secure Boot 并开启 CSM,保存重启后再试")
+                else:
+                    add(False, "开启测试签名失败: " + ts_msg[-160:])
                 return False, False, steps
-            if not ts_ok and not now_on:
-                add(False, "开启测试签名失败: " + ts_msg[-160:])
-                return False, False, steps
-            if now_on:
-                add(True, "测试签名模式已开启(立即生效)")
-            else:
-                add(True, "已下发开启测试签名指令,但需重启后生效")
-                add(True, "⚠ 请重启电脑;重启后再次点'一键生成串口'完成安装")
-                return False, True, steps
-        else:
-            add(True, "测试签名模式已开启")
+            # bcdedit 改的是 BCD 存储,/enum 会立刻显示 Yes,但内核要重启后才会真正
+            # 允许加载测试签名驱动。因此“本次新开启”必须重启,不能因为显示 Yes 就跳过。
+            add(True, "已开启测试签名模式 (bcdedit)")
+            add(True, "⚠ 需要重启电脑;重启后再次点'一键生成串口'完成安装")
+            return False, True, steps
+        add(True, "测试签名模式已开启")
 
         for store in ("ROOT", "TrustedPublisher"):
             rc, out = self._run(["certutil", "-addstore", "-f", store, f["CommLinkTest.cer"]])
